@@ -1,0 +1,5 @@
+*.png
+*.pt
+*.pkl
+data/TCGA_GBMLGG/*.csv
+data/TCGA_GBMLGG/*.txt
