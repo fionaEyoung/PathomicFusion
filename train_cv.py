@@ -63,9 +63,9 @@ for k, data in data_cv_splits.items():
 
 	### 3.3 Saves Model
 	if len(opt.gpu_ids) > 0 and torch.cuda.is_available():
-	    model_state_dict = model.module.cpu().state_dict()
+		model_state_dict = model.module.cpu().state_dict()
 	else:
-	    model_state_dict = model.cpu().state_dict()
+		model_state_dict = model.cpu().state_dict()
 	
 	torch.save({
 		'split':k,

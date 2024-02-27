@@ -1,5 +1,7 @@
 *.png
 *.pt
-*.pkl
+*.pyc
+data/TCGA_GBMLGG/**/*.pkl
 data/TCGA_GBMLGG/*.csv
 data/TCGA_GBMLGG/*.txt
+.venv

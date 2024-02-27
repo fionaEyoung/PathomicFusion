@@ -9,11 +9,11 @@ warnings.filterwarnings('ignore')
 # Numerical / Array
 import lifelines
 from lifelines.utils import concordance_index
-from lifelines import CoxPHFitter
-from lifelines.datasets import load_regression_dataset
-from lifelines.utils import k_fold_cross_validation
+# from lifelines import CoxPHFitter
+# from lifelines.datasets import load_regression_dataset
+# from lifelines.utils import k_fold_cross_validation
 from lifelines.statistics import logrank_test
-from imblearn.over_sampling import RandomOverSampler
+# from imblearn.over_sampling import RandomOverSampler
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import matplotlib.font_manager as font_manager
