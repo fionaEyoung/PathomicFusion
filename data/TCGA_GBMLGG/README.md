@@ -1,5 +1,14 @@
 # Reproducibility of "Pathomic Fusion: An Integrated Framework for Fusing Histopathology and Genomic Features for Cancer Diagnosis and Prognosis"
 
+If you use this code, please cite:
+```
+@inproceedings{chen2019pathomicfusion,
+  title     = {Pathomic Fusion: An Integrated Framework for Fusing Histopathology and Genomic Features for Cancer Diagnosis and Prognosis},
+  author    = {Richard J. Chen and Ming Y. Lu and Jingwen Wang and Drew F. K. Williamson and Scott J. Rodig and Neal I. Lindeman and Faisal Mahmood},
+  booktitle = {arXiv},
+  year = {2019}
+}
+```
 ## Setup
 ### 1. Processed Dataset
 Processed data can be downloaded from our [Google Drive](https://drive.google.com/drive/folders/1swiMrz84V3iuzk8x99vGIBd5FCVncOlf?usp=sharing).
@@ -11,9 +20,9 @@ The data directory structure for TCGA-GBM + TCGA-LGG validation is listed below.
 - **mRNA_Expression_Zscores_RSEM.txt**: Contains mRNAseq data for the TCGA-LGG project (obtained from the top differentially expressed genes from [cBioPortal](https://www.cbioportal.org/)).
 - **pnas_splits.csv**: Splits from [Mobadersany et al.](https://github.com/CancerDataScience/SCNN) used for 15-fold cross-validation.
 - **all_st**: 1505 1024 X 1024 histology ROIs for the 769 TCGA IDs (Stain Normalized) used for training Histology CNN
-- **all_st_cpc_img/pt_bi/**: Graph features for the 1505 histology ROIs used for training Histology GCN
+- **all_st_cpc**: Graph features for the 1505 histology ROIs used for training Histology GCN
 - **all_st_patches_512**: 13545 512 X 512 patches (9 overlapping (stride = 256) patches extracted per image in all_st) used for testing Histology CNN, and training + testing Pathomic Fusion. Instead of random cropping, **all_st_patches_512** can be interpretted as fixed crops per image.
-- **all_st_patches_512_cpc**: Graph features for the 13545 histology ROIs used for training Histology GCN. Since we did not need to use a patch-based strategy for training the GCN, these .pt files are .pt files duplicated from **all_st_cpc_img** to align the graph and image input before loading it in the PyTorch Dataset Loader.
+- **all_st_patches_512_cpc**: Graph features for the 13545 histology ROIs used for training Histology GCN. Since we did not need to use a patch-based strategy for training the GCN, these .pt files are .pt files duplicated from **all_st_cpc** to align the graph and image input before loading it in the PyTorch Dataset Loader.
 - **splits**: Pickle files containing the data splits for 15-fold cross-validation. Depending on the task (grade vs. survival) or model being trained (CNN, GCN, SNN, Pathomic Fusion), missing data was excluded. In the pickle filename,  the string "all_st" vs. "all_st_patches_512" indicates that the genomic data was aligned with the 1024 X 1024 images in **all_st/all_st_cpc** or 512 X 512 images in **all_st_patches_512 / all_st_patches_512_cpc**. The ending string with pattern "INT_INT_INT_STR" indicates: 0/1 for if we should ignore patients with missing molecular subtype, 0/1 for if we should ignore patients with missing histology subtype, 0/1 for we should ignore patients with missing molecular subtype, 0/1 for if we should use extracted VGG19 embeddings from **all_st_patches_512** for Pathomic Fusion, and "rnaseq" for if we should use RNAseq. Additional details can be found in **make_splits.py**.
   
 ```bash
@@ -126,14 +135,12 @@ This project is licensed under the GNU GPLv3 License - see the [LICENSE.md](LICE
 * Subsidized computing resources were provided by Nvidia and Google Cloud.
 
 ## Reference
-If you find our work useful in your research, please consider citing our paper at:
+If you find our work useful in your research please consider citing our paper:
 ```
-@article{chen2020pathomic,
-  title={Pathomic Fusion: An Integrated Framework for Fusing Histopathology and Genomic Features for Cancer Diagnosis and Prognosis},
-  author={Chen, Richard J and Lu, Ming Y and Wang, Jingwen and Williamson, Drew FK and Rodig, Scott J and Lindeman, Neal I and Mahmood, Faisal},
-  journal={IEEE Transactions on Medical Imaging},
-  year={2020},
-  publisher={IEEE}
+@inproceedings{chen2019pathomicfusion,
+  title     = {Pathomic Fusion: An Integrated Framework for Fusing Histopathology and Genomic Features for Cancer Diagnosis and Prognosis},
+  author    = {Richard J. Chen and Ming Y. Lu and Jingwen Wang and Drew F. K. Williamson and Scott J. Rodig and Neal I. Lindeman and Faisal Mahmood},
+  booktitle = {arXiv},
+  year = {2019}
 }
 ```
-© Mahmood Lab - This code is made available under the GPLv3 License and is available for non-commercial academic purposes.
