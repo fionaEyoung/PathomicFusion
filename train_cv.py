@@ -34,12 +34,13 @@ results = []
 
 ### 3. Sets-Up Main Loop
 for k, data in data_cv_splits.items():
-	print("*******************************************")
-	print("************** SPLIT (%d/%d) **************" % (k, len(data_cv_splits.items())))
-	print("*******************************************")
-	if os.path.exists(os.path.join(opt.checkpoints_dir, opt.exp_name, opt.model_name, '%s_%d_patch_pred_train.pkl' % (opt.model_name, k))):
-		print("Train-Test Split already made.")
-		continue
+	if opt.verbose > 1:
+		print("*******************************************")
+		print("************** SPLIT (%d/%d) **************" % (k, len(data_cv_splits.items())))
+		print("*******************************************")
+	# if os.path.exists(os.path.join(opt.checkpoints_dir, opt.exp_name, opt.model_name, '%s_%d_patch_pred_train.pkl' % (opt.model_name, k))):
+	# 	print("Train-Test Split already made.")
+	# 	continue
 
 	### 3.1 Trains Model
 	model, optimizer, metric_logger = train(opt, data, device, k)
@@ -49,15 +50,17 @@ for k, data in data_cv_splits.items():
 	loss_test, cindex_test, pvalue_test, surv_acc_test, grad_acc_test, pred_test = test(opt, model, data, 'test', device)
 
 	if opt.task == 'surv':
-		print("[Final] Apply model to training set: C-Index: %.10f, P-Value: %.10e" % (cindex_train, pvalue_train))
+		if opt.verbose > 0:
+			print("[Final] Apply model to training set: C-Index: %.10f, P-Value: %.10e" % (cindex_train, pvalue_train))
+			print("[Final] Apply model to testing set: C-Index: %.10f, P-Value: %.10e" % (cindex_test, pvalue_test))
 		logging.info("[Final] Apply model to training set: C-Index: %.10f, P-Value: %.10e" % (cindex_train, pvalue_train))
-		print("[Final] Apply model to testing set: C-Index: %.10f, P-Value: %.10e" % (cindex_test, pvalue_test))
 		logging.info("[Final] Apply model to testing set: cC-Index: %.10f, P-Value: %.10e" % (cindex_test, pvalue_test))
 		results.append(cindex_test)
 	elif opt.task == 'grad':
-		print("[Final] Apply model to training set: Loss: %.10f, Acc: %.4f" % (loss_train, grad_acc_train))
+		if opt.verbose > 0:
+			print("[Final] Apply model to training set: Loss: %.10f, Acc: %.4f" % (loss_train, grad_acc_train))
+			print("[Final] Apply model to testing set: Loss: %.10f, Acc: %.4f" % (loss_test, grad_acc_test))
 		logging.info("[Final] Apply model to training set: Loss: %.10f, Acc: %.4f" % (loss_train, grad_acc_train))
-		print("[Final] Apply model to testing set: Loss: %.10f, Acc: %.4f" % (loss_test, grad_acc_test))
 		logging.info("[Final] Apply model to testing set: Loss: %.10f, Acc: %.4f" % (loss_test, grad_acc_test))
 		results.append(grad_acc_test)
 

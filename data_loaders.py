@@ -72,7 +72,7 @@ class PathgraphomicDatasetLoader(Dataset):
             return (self.transforms(single_X_path), single_X_grph, single_X_omic, single_e, single_t, single_g)
 
     def __len__(self):
-        return len(self.X_path)
+        return len(self.X_omic)
 
 
 class PathgraphomicFastDatasetLoader(Dataset):

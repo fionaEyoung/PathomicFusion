@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 from utils import init_max_weights
 
+FTtype = torch.cuda.FloatTensor if torch.has_cuda else torch.FloatTensor
 
 class BilinearFusion(nn.Module):
     def __init__(self, skip=1, use_bilinear=1, gate1=1, gate2=1, dim1=32, dim2=32, scale_dim1=1, scale_dim2=1, mmhid=64, dropout_rate=0.25):
@@ -44,8 +45,8 @@ class BilinearFusion(nn.Module):
             o2 = self.linear_o2(vec2)
 
         ### Fusion
-        o1 = torch.cat((o1, torch.cuda.FloatTensor(o1.shape[0], 1).fill_(1)), 1)
-        o2 = torch.cat((o2, torch.cuda.FloatTensor(o2.shape[0], 1).fill_(1)), 1)
+        o1 = torch.cat((o1, FTtype(o1.shape[0], 1).fill_(1)), 1)
+        o2 = torch.cat((o2, FTtype(o2.shape[0], 1).fill_(1)), 1)
         o12 = torch.bmm(o1.unsqueeze(2), o2.unsqueeze(1)).flatten(start_dim=1) # BATCH_SIZE X 1024
         out = self.post_fusion_dropout(o12)
         out = self.encoder1(out)
@@ -111,9 +112,9 @@ class TrilinearFusion_A(nn.Module):
             o3 = self.linear_o3(vec3)
 
         ### Fusion
-        o1 = torch.cat((o1, torch.cuda.FloatTensor(o1.shape[0], 1).fill_(1)), 1)
-        o2 = torch.cat((o2, torch.cuda.FloatTensor(o2.shape[0], 1).fill_(1)), 1)
-        o3 = torch.cat((o3, torch.cuda.FloatTensor(o3.shape[0], 1).fill_(1)), 1)
+        o1 = torch.cat((o1, FTtype(o1.shape[0], 1).fill_(1)), 1)
+        o2 = torch.cat((o2, FTtype(o2.shape[0], 1).fill_(1)), 1)
+        o3 = torch.cat((o3, FTtype(o3.shape[0], 1).fill_(1)), 1)
         o12 = torch.bmm(o1.unsqueeze(2), o2.unsqueeze(1)).flatten(start_dim=1)
         o123 = torch.bmm(o12.unsqueeze(2), o3.unsqueeze(1)).flatten(start_dim=1)
         out = self.post_fusion_dropout(o123)
@@ -180,9 +181,9 @@ class TrilinearFusion_B(nn.Module):
             o3 = self.linear_o3(vec3)
 
         ### Fusion
-        o1 = torch.cat((o1, torch.cuda.FloatTensor(o1.shape[0], 1).fill_(1)), 1)
-        o2 = torch.cat((o2, torch.cuda.FloatTensor(o2.shape[0], 1).fill_(1)), 1)
-        o3 = torch.cat((o3, torch.cuda.FloatTensor(o3.shape[0], 1).fill_(1)), 1)
+        o1 = torch.cat((o1, FTtype(o1.shape[0], 1).fill_(1)), 1)
+        o2 = torch.cat((o2, FTtype(o2.shape[0], 1).fill_(1)), 1)
+        o3 = torch.cat((o3, FTtype(o3.shape[0], 1).fill_(1)), 1)
         o12 = torch.bmm(o1.unsqueeze(2), o2.unsqueeze(1)).flatten(start_dim=1)
         o123 = torch.bmm(o12.unsqueeze(2), o3.unsqueeze(1)).flatten(start_dim=1)
         out = self.post_fusion_dropout(o123)

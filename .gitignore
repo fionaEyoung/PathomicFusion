@@ -1,7 +1,10 @@
 *.png
 *.pt
 *.pyc
-data/TCGA_GBMLGG/**/*.pkl
-data/TCGA_GBMLGG/*.csv
-data/TCGA_GBMLGG/*.txt
+data/**/*.pkl
+data/**/*.csv
+data/**/*.tsv
+data/**/*.txt
 .venv
+checkpoints
+.DS_Store

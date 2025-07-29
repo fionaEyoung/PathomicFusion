@@ -525,6 +525,18 @@ def getCleanAllDataset(dataroot='./data/TCGA_GBMLGG/', ignore_missing_moltype=Fa
 def count_parameters(model):
     return sum(p.numel() for p in model.parameters() if p.requires_grad)
 
+def model_size(model):
+    #https://discuss.pytorch.org/t/pytorch-model-size-in-mbs/149002/4
+    sz = 0
+    for param in model.parameters():
+        if param.is_floating_point():
+            sz += param.numel() * torch.finfo(param.dtype).bits
+        else:
+            sz += param.numel() * torch.iinfo(param.dtype).bits
+    return sz
+    # print(f"model size: {size_model} / bit | {size_model / 8e6:.2f} / MB")
+
+
 
 def hazard2grade(hazard, p):
     if hazard < p[0]:

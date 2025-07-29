@@ -8,7 +8,7 @@ from torch.utils.data import RandomSampler
 
 from data_loaders import PathgraphomicDatasetLoader, PathgraphomicFastDatasetLoader
 from networks import define_net, define_reg, define_optimizer, define_scheduler
-from utils import unfreeze_unimodal, CoxLoss, CIndex_lifeline, cox_log_rank, accuracy_cox, mixed_collate, count_parameters
+from utils import unfreeze_unimodal, CoxLoss, CIndex_lifeline, cox_log_rank, accuracy_cox, mixed_collate, count_parameters, model_size
 
 #from GPUtil import showUtilization as gpu_usage
 import pdb
@@ -24,11 +24,14 @@ def train(opt, data, device, k):
     model = define_net(opt, k)
     optimizer = define_optimizer(opt, model)
     scheduler = define_scheduler(opt, optimizer)
-    print(model)
-    print("Number of Trainable Parameters: %d" % count_parameters(model))
-    print("Activation Type:", opt.act_type)
-    print("Optimizer Type:", opt.optimizer_type)
-    print("Regularization Type:", opt.reg_type)
+
+    if opt.verbose > 1:
+        print(model)
+        print("Number of Trainable Parameters: %d" % count_parameters(model))
+        print(f"Model size {model_size(model) / 8e6:.2f} MB")
+        print("Activation Type:", opt.act_type)
+        print("Optimizer Type:", opt.optimizer_type)
+        print("Regularization Type:", opt.reg_type)
 
     use_patch, roi_dir = ('_patch_', 'all_st_patches_512') if opt.use_vgg_features else ('_', 'all_st')
 
@@ -37,7 +40,8 @@ def train(opt, data, device, k):
     metric_logger = {'train':{'loss':[], 'pvalue':[], 'cindex':[], 'surv_acc':[], 'grad_acc':[]},
                       'test':{'loss':[], 'pvalue':[], 'cindex':[], 'surv_acc':[], 'grad_acc':[]}}
     
-    for epoch in tqdm(range(opt.epoch_count, opt.niter+opt.niter_decay+1)):
+    progress_bar = tqdm(range(opt.epoch_count, opt.niter+opt.niter_decay+1), desc=f"split {k}", dynamic_ncols=True)
+    for epoch in progress_bar:
 
         if opt.finetune == 1:
             unfreeze_unimodal(opt, model, epoch)
@@ -101,19 +105,19 @@ def train(opt, data, device, k):
 
             pickle.dump(pred_test, open(os.path.join(opt.checkpoints_dir, opt.exp_name, opt.model_name, '%s_%d%s%d_pred_test.pkl' % (opt.model_name, k, use_patch, epoch)), 'wb'))
 
-            if opt.verbose > 0:
-                if opt.task == 'surv':
-                    print('[{:s}]\t\tLoss: {:.4f}, {:s}: {:.4f}'.format('Train', loss_epoch, 'C-Index', cindex_epoch))
-                    print('[{:s}]\t\tLoss: {:.4f}, {:s}: {:.4f}\n'.format('Test', loss_test, 'C-Index', cindex_test))
-                elif opt.task == 'grad':
-                    print('[{:s}]\t\tLoss: {:.4f}, {:s}: {:.4f}'.format('Train', loss_epoch, 'Accuracy', grad_acc_epoch))
-                    print('[{:s}]\t\tLoss: {:.4f}, {:s}: {:.4f}\n'.format('Test', loss_test, 'Accuracy', grad_acc_test))
+            if opt.task == 'surv':
+                # progress_bar.write('[{:s}]\t\tLoss: {:.4f}, {:s}: {:.4f}'.format('Train', loss_epoch, 'C-Index', cindex_epoch))
+                # progress_bar.write('[{:s}]\t\tLoss: {:.4f}, {:s}: {:.4f}\n'.format('Test', loss_test, 'C-Index', cindex_test))
+                progress_bar.set_postfix_str(
+                    f"""Loss: {loss_epoch:.4f}[train]/{loss_test:.4f}[test]; C-Index: {cindex_epoch:.4f}[train]/{cindex_test:.4f}[test]"""
+                )
+            elif opt.task == 'grad':
+                print('[{:s}]\t\tLoss: {:.4f}, {:s}: {:.4f}'.format('Train', loss_epoch, 'Accuracy', grad_acc_epoch))
+                print('[{:s}]\t\tLoss: {:.4f}, {:s}: {:.4f}\n'.format('Test', loss_test, 'Accuracy', grad_acc_test))
 
             if opt.task == 'grad' and loss_epoch < opt.patience:
                 print("Early stopping at Epoch %d" % epoch)
                 break
-
-
     return model, optimizer, metric_logger
 
 
