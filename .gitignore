@@ -4,4 +4,8 @@
 data/TCGA_GBMLGG/**/*.pkl
 data/TCGA_GBMLGG/*.csv
 data/TCGA_GBMLGG/*.txt
+data/TCGA_KIRC
+data
 .venv
+checkpoints
+.DS_Store
