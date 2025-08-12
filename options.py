@@ -1,24 +1,27 @@
 import argparse
 import os
-
 import torch
 
 ### Parser
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--dataroot', default='./data/TCGA_GBMLGG', help="datasets")
-    parser.add_argument('--checkpoints_dir', type=str, default='./checkpoints/TCGA_GBMLGG', help='models are saved here')
+    parser.add_argument('--dataroot', default='./data', help="datasets")
+    parser.add_argument('--data_option', default='genomics', type=str)
+    parser.add_argument('--data_type', default='data_without_methylation', type=str) 
+    parser.add_argument('--roi_dir', default='roi', help="datasets")
+    parser.add_argument('--checkpoints_dir', type=str, default='./checkpoints/TCGA_HNSC', help='models are saved here')
     parser.add_argument('--exp_name', type=str, default='exp_name', help='name of the project. It decides where to store samples and models')
     parser.add_argument('--gpu_ids', type=str, default='0', help='gpu ids: e.g. 0  0,1,2, 0,2. use -1 for CPU')
     parser.add_argument('--mode', type=str, default='omic', help='mode')
     parser.add_argument('--model_name', type=str, default='omic', help='mode')
-    parser.add_argument('--use_vgg_features', type=int, default=0, help='Use pretrained embeddings')
+    parser.add_argument('--use_embedding', type=int, default=0, help='Use pretrained embeddings')
     parser.add_argument('--use_rnaseq', type=int, default=0, help='Use RNAseq data.')
-    
-    parser.add_argument('--task', type=str, default='surv', help='surv | grad')
+    parser.add_argument('--uni_embedding', type=int, default=0)
+    parser.add_argument('--task', type=str, default='HPV', help='surv | grad')
     parser.add_argument('--useRNA', type=int, default=0) # Doesn't work at the moment...:(
     parser.add_argument('--useSN', type=int, default=1)
+    parser.add_argument('--augmentation', type=int, default=0)
     parser.add_argument('--act_type', type=str, default='Sigmoid', help='activation function')
     parser.add_argument('--input_size_omic', type=int, default=80, help="input_size for omic vector")
     parser.add_argument('--input_size_path', type=int, default=512, help="input_size for path images")
@@ -28,8 +31,13 @@ def parse_args():
     parser.add_argument('--measure', default=1, type=int, help='disables measure while training (make program faster)')
     parser.add_argument('--verbose', default=1, type=int)
     parser.add_argument('--print_every', default=0, type=int)
-
-    parser.add_argument('--optimizer_type', type=str, default='adam')
+    parser.add_argument('--path_name', type=str, default='vgg', help='path_name')
+    parser.add_argument('--categorise_cnv', default=1, type=int)
+    parser.add_argument('--include_rnaseq', default=0, type=int)
+    parser.add_argument('--exclude_genomics', default=0, type=int)
+    parser.add_argument('--wandb', default=0, type=int)
+    parser.add_argument('--training_method', default='weighted_random_sampler', type=str)   
+    parser.add_argument('--optimiser_type', type=str, default='adam')
     parser.add_argument('--beta1', type=float, default=0.9, help='0.9, 0.5 | 0.25 | 0')
     parser.add_argument('--beta2', type=float, default=0.999, help='0.9, 0.5 | 0.25 | 0')
     parser.add_argument('--lr_policy', default='linear', type=str, help='5e-4 for Adam | 1e-3 for AdaBound')
@@ -37,26 +45,21 @@ def parse_args():
     parser.add_argument('--final_lr', default=0.1, type=float, help='Used for AdaBound')
     parser.add_argument('--reg_type', default='omic', type=str, help="regularization type")
     parser.add_argument('--niter', type=int, default=0, help='# of iter at starting learning rate')
-    parser.add_argument('--niter_decay', type=int, default=25, help='# of iter to linearly decay learning rate to zero')
+    parser.add_argument('--niter_decay', type=int, default=50, help='# of iter to linearly decay learning rate to zero')
     parser.add_argument('--epoch_count', type=int, default=1, help='start of epoch')
     parser.add_argument('--batch_size', type=int, default=32, help="Number of batches to train/test for. Default: 256")
 
-    parser.add_argument('--lambda_cox', type=float, default=1)
     parser.add_argument('--lambda_reg', type=float, default=3e-4)
-    parser.add_argument('--lambda_nll', type=float, default=1)
-
+    parser.add_argument('--lambda_bce', type=float, default=1)
 
     parser.add_argument('--fusion_type', type=str, default="pofusion", help='concat | pofusion')
     parser.add_argument('--skip', type=int, default=0)
     parser.add_argument('--use_bilinear', type=int, default=1)
     parser.add_argument('--path_gate', type=int, default=1)
-    parser.add_argument('--grph_gate', type=int, default=1)
     parser.add_argument('--omic_gate', type=int, default=1)
     parser.add_argument('--path_dim', type=int, default=32)
-    parser.add_argument('--grph_dim', type=int, default=32)
     parser.add_argument('--omic_dim', type=int, default=32)
     parser.add_argument('--path_scale', type=int, default=1)
-    parser.add_argument('--grph_scale', type=int, default=1)
     parser.add_argument('--omic_scale', type=int, default=1)
     parser.add_argument('--mmhid', type=int, default=64)
 
