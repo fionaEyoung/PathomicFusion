@@ -25,7 +25,11 @@ from sklearn import preprocessing
 import torch
 from torchvision import transforms
 
+import re
+import h5py
 
+# Compile regex pattern for repeat search
+TCGA_FNAME_PATTERN = re.compile(r'TCGA-[\w\-]+DX[1-9]\.(?:\w{4,8}-){4}\w{12}')
 
 opt = parse_args()
 device = torch.device('cuda:{}'.format(opt.gpu_ids[0])) if opt.gpu_ids else torch.device('cpu')
@@ -97,7 +101,25 @@ fold_splits = fold_splits.drop(['TCGA ID'], axis=1)
 
 # function to get the embedding of the image (for multimodal model, after training the pathology model)
 def getEmbedding(opt, model, device, img_path):
+    
     if model is None:
+        if opt.use_wsi_embedding:
+    
+            # extract original TCGA file path with appropriate pattern, from filenames which may look like this
+            # 'TCGA-CQ-A4C9-01Z-00-DX1.68D63EBF-7A3E-452C-9119-A7DC7DC2D57C-32916[17931,256,256].png'
+            # where everything from TCGA-... to ...57C is the slide filename.
+            match = TCGA_FNAME_PATTERN.search(os.path.basename(img_path))
+            wsi_fname = match[0] if match else os.path.basename(img_path)[:60]
+    
+            embedding_path = os.path.join(opt.dataroot, opt.wsi_embeds_dir, f'{wsi_fname}.h5')
+    
+            # load embedding from h5 file, convert to numpy
+            with h5py.File(embedding_path, 'r') as f:
+                features = f['features'][:] # Load features as numpy array
+    
+            return features
+            
+        # else... 
         return img_path
     else:
         x_path = Image.open(img_path).convert('RGB')
@@ -136,7 +158,7 @@ def getEmbedding(opt, model, device, img_path):
 def AlignMultimodalData(opt, model, device, all_dataset, pat_split):
     x_patname, x_omic, x_path, e, t, y = [], [], [], [], [], []
 
-    if opt.mode == 'omic':
+    if opt.mode == 'omic' or opt.use_wsi_embedding:
         for pat_name in pat_split:
             if pat_name not in all_dataset.index: continue
             x_patname.append(pat_name)
@@ -144,6 +166,10 @@ def AlignMultimodalData(opt, model, device, all_dataset, pat_split):
             e.append(int(all_dataset[all_dataset.index==pat_name]['vital_status']))
             t.append(all_dataset[all_dataset.index==pat_name]['censored'])
             y.append(np.array(all_dataset[all_dataset.index == pat_name]['hpv_label']))
+            
+            if opt.use_wsi_embedding:
+                img_fname = pat2img[pat_name][0]
+                x_path.append(getEmbedding(opt, model, device, img_fname)) 
             
         return x_patname, x_omic, x_path, e, t, y
     else:
@@ -179,7 +205,7 @@ for k in fold_splits.columns:
     model = None
 
     # loading pretrained weights for the vgg model
-    if opt.use_embedding:
+    if opt.use_embedding and not opt.use_wsi_embedding:
         # load_path = os.path.join(opt.checkpoints_dir, opt.exp_name, opt.model_name, '%s_%s.pt' % (opt.model_name, k))
         load_path = os.path.join(opt.checkpoints_dir, opt.training_method, opt.task, opt.model_name, '%s_%s.pt' % (opt.model_name, k))
         print(load_path)
@@ -269,7 +295,6 @@ else:
 		data_option = 'omic'
 	else:
 		data_option = 'genomic'
-
 
 if opt.use_embedding:
     pickle.dump(data_dict, open('%s/picklefiles/%s/%s/hnsc5cv_%s_%s_%s_%d.pkl' % (opt.dataroot, opt.data_type, opt.mode, opt.exp_name,opt.data_option,opt.roi_dir, opt.use_embedding), 'wb'))

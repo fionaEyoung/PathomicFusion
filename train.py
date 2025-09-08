@@ -134,7 +134,7 @@ def main():
         print('################# Preparing data #################')
         
         # dataloader
-        if opt.use_embedding or opt.uni_embedding:
+        if opt.use_embedding or opt.uni_embedding or opt.use_wsi_embedding:
             custom_data_loader = MultimodalFastDataLoader(opt, data, split='train', mode=opt.mode)
         else:
             custom_data_loader = MultimodalDataLoader(opt, data, split='train', mode=opt.mode)
@@ -369,7 +369,7 @@ def train(k, model, data, criterion, optimiser, scheduler, train_loader, device)
 def test(opt, model, data, split, device):
     model.eval()
    
-    if opt.use_embedding or opt.uni_embedding:
+    if opt.use_embedding or opt.uni_embedding or opt.use_wsi_embedding:
         custom_data_loader = MultimodalFastDataLoader(opt, data, split, mode=opt.mode)
     else:
         custom_data_loader = MultimodalDataLoader(opt, data, split, mode=opt.mode)

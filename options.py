@@ -11,11 +11,13 @@ def parse_args():
     parser.add_argument('--data_type', default='data_without_methylation', type=str) 
     parser.add_argument('--roi_dir', default='roi', help="datasets")
     parser.add_argument('--checkpoints_dir', type=str, default='./checkpoints/TCGA_HNSC', help='models are saved here')
+    parser.add_argument('--wsi_embeds_dir', type=str, default='trident_processed_1083429/20x_512px_0px_overlap/slide_features_titan')
     parser.add_argument('--exp_name', type=str, default='exp_name', help='name of the project. It decides where to store samples and models')
     parser.add_argument('--gpu_ids', type=str, default='0', help='gpu ids: e.g. 0  0,1,2, 0,2. use -1 for CPU')
     parser.add_argument('--mode', type=str, default='omic', help='mode')
     parser.add_argument('--model_name', type=str, default='omic', help='mode')
     parser.add_argument('--use_embedding', type=int, default=0, help='Use pretrained embeddings')
+    parser.add_argument('--use_wsi_embedding', action='store_true', help='Use pretrained WSI embeddings')
     parser.add_argument('--use_rnaseq', type=int, default=0, help='Use RNAseq data.')
     parser.add_argument('--uni_embedding', type=int, default=0)
     parser.add_argument('--task', type=str, default='HPV', help='surv | grad')
@@ -72,7 +74,7 @@ def parse_args():
     parser.add_argument('--GNN', default='GCN', type=str, help='GCN | GAT | SAG. graph conv mode for pooling')
     parser.add_argument('--patience', default=0.005, type=float)
     opt = parser.parse_known_args()[0]
-    print_options(parser, opt)
+    # print_options(parser, opt)
     opt = parse_gpuids(opt)
     return opt
 
@@ -111,7 +113,7 @@ def parse_gpuids(opt):
         id = int(str_id)
         if id >= 0:
             opt.gpu_ids.append(id)
-    if len(opt.gpu_ids) > 0:
+    if len(opt.gpu_ids) > 0 and torch.cuda.is_available():
         torch.cuda.set_device(opt.gpu_ids[0])
 
     return opt
