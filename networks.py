@@ -63,6 +63,7 @@ def define_net(opt, k):
         net = MaxNet(input_dim=opt.input_size_omic, omic_dim=opt.omic_dim, dropout_rate=opt.dropout_rate, act=act, label_dim=opt.label_dim, init_max=init_max)
     elif opt.mode == "uni":
         net = UniClassifier(input_dim=2, num_classes=opt.label_dim)
+        net = UniClassifier(input_dim=opt.path_dim, num_classes=opt.label_dim)
     elif opt.mode == "pathomic":
         net = PathomicNet(opt=opt, act=act, k=k)
 

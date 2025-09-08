@@ -1,0 +1,719 @@
+diff --git a/.gitignore b/.gitignore
+index f7d0aae..2ca6347 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -8,4 +8,5 @@ data/TCGA_KIRC
+ data
+ .venv
+ checkpoints
+-.DS_Store
+\ No newline at end of file
++.DS_Store
++**/__pycache__
+\ No newline at end of file
+diff --git a/convert_pickle_wsi.py b/convert_pickle_wsi.py
+new file mode 100644
+index 0000000..c4642a8
+--- /dev/null
++++ b/convert_pickle_wsi.py
+@@ -0,0 +1,75 @@
++import pickle, os, h5py
++import numpy as np
++import pandas as pd
++from tqdm import tqdm
++
++fpath = 'data/picklefiles/data_without_methylation/path/hnsc5cv_resnet_transcriptomics_roi_1.pkl'
++wsi_embeds_dir = 'data/trident_processed_1083429/20x_512px_0px_overlap/slide_features_titan'
++
++h5files = {fname[:12]:fname for fname in os.listdir(wsi_embeds_dir)}
++print(f"Found {len(h5files)} WSI embeddings in {wsi_embeds_dir}")
++
++with open(fpath, 'rb') as f:
++    data = pickle.load(f)
++    
++ids = data['pat2img'].keys()
++
++# Load embeddings
++WSI_embeddings = {}
++wsi_embed_size = None
++
++for pat, fname in h5files.items():
++    with h5py.File(os.path.join(wsi_embeds_dir, fname), 'r') as f:
++        WSI_embeddings[pat] = f['features'][:]
++        if wsi_embed_size is None:
++            wsi_embed_size = len(WSI_embeddings[pat])
++            
++print(f"Before conversion:", 
++    "split 1, train:\t" 
++    f"{len(data['cv_splits'][1]['train']['x_patname'])} items, {len(set(data['cv_splits'][1]['train']['x_patname']))} unique patient names, embeddings shape: {data['cv_splits'][1]['train']['x_path'].shape}",
++    "split 1, test:\t"
++    f"{len(data['cv_splits'][1]['test']['x_patname'])} items, {len(set(data['cv_splits'][1]['test']['x_patname']))} unique patient names, embeddings shape: {data['cv_splits'][1]['test']['x_path'].shape}",
++    sep='\n'
++)
++# loop through splits, then train/test. Within each, replace the first x_path value (for a given x_pat) with WSI embdedding, delete remaining duplicates
++for split in tqdm(data['cv_splits']):
++    for part in ['train', 'test']:
++        df = pd.DataFrame({
++            k: list(v.squeeze()) 
++            if isinstance(v, np.ndarray) 
++            else v 
++            for k, v in data['cv_splits'][split][part].items()
++        })
++        df = df.drop_duplicates(subset=['x_patname'])
++        df['x_path'] = df['x_patname'].map(WSI_embeddings)
++        
++        npats = len(df)
++        shapes = {
++            'x_patname': npats,
++            'x_path': (npats, 1, wsi_embed_size),
++            'x_omic': (npats, -1),
++            'e': (npats,),
++            't': (npats, 1),
++            'y': (npats, 1)
++        }
++
++        # convert back to dict of numpy arrays (undo squeeze)
++        data['cv_splits'][split][part] = { 
++            k: np.array(v).reshape(shapes[k]) 
++            if isinstance(shapes[k], tuple) 
++            else v 
++            for k, v in df.to_dict(orient='list').items() 
++        }
++
++print(f"After conversion:", 
++    "split 1, train:\t" 
++    f"{len(data['cv_splits'][1]['train']['x_patname'])} items, {len(set(data['cv_splits'][1]['train']['x_patname']))} unique patient names, embeddings shape: {data['cv_splits'][1]['train']['x_path'].shape}",
++    "split 1, test:\t"
++    f"{len(data['cv_splits'][1]['test']['x_patname'])} items, {len(set(data['cv_splits'][1]['test']['x_patname']))} unique patient names, embeddings shape: {data['cv_splits'][1]['test']['x_path'].shape}",
++    sep='\n'
++)
++
++new_path = fpath.replace('resnet', 'trident')
++
++with open(new_path, 'wb') as f:
++    pickle.dump(data, f)
+diff --git a/make_splits.py b/make_splits.py
+index 2ed2106..bfd9cf6 100755
+--- a/make_splits.py
++++ b/make_splits.py
+@@ -25,7 +25,11 @@ from sklearn import preprocessing
+ import torch
+ from torchvision import transforms
+ 
++import re
++import h5py
+ 
++# Compile regex pattern for repeat search
++TCGA_FNAME_PATTERN = re.compile(r'TCGA-[\w\-]+DX[1-9]\.(?:\w{4,8}-){4}\w{12}')
+ 
+ opt = parse_args()
+ device = torch.device('cuda:{}'.format(opt.gpu_ids[0])) if opt.gpu_ids else torch.device('cpu')
+@@ -97,7 +101,25 @@ fold_splits = fold_splits.drop(['TCGA ID'], axis=1)
+ 
+ # function to get the embedding of the image (for multimodal model, after training the pathology model)
+ def getEmbedding(opt, model, device, img_path):
++    
+     if model is None:
++        if opt.use_wsi_embedding:
++    
++            # extract original TCGA file path with appropriate pattern, from filenames which may look like this
++            # 'TCGA-CQ-A4C9-01Z-00-DX1.68D63EBF-7A3E-452C-9119-A7DC7DC2D57C-32916[17931,256,256].png'
++            # where everything from TCGA-... to ...57C is the slide filename.
++            match = TCGA_FNAME_PATTERN.search(os.path.basename(img_path))
++            wsi_fname = match[0] if match else os.path.basename(img_path)[:60]
++    
++            embedding_path = os.path.join(opt.dataroot, opt.wsi_embeds_dir, f'{wsi_fname}.h5')
++    
++            # load embedding from h5 file, convert to numpy
++            with h5py.File(embedding_path, 'r') as f:
++                features = f['features'][:] # Load features as numpy array
++    
++            return features
++            
++        # else... 
+         return img_path
+     else:
+         x_path = Image.open(img_path).convert('RGB')
+@@ -136,7 +158,7 @@ def getEmbedding(opt, model, device, img_path):
+ def AlignMultimodalData(opt, model, device, all_dataset, pat_split):
+     x_patname, x_omic, x_path, e, t, y = [], [], [], [], [], []
+ 
+-    if opt.mode == 'omic':
++    if opt.mode == 'omic' or opt.use_wsi_embedding:
+         for pat_name in pat_split:
+             if pat_name not in all_dataset.index: continue
+             x_patname.append(pat_name)
+@@ -145,6 +167,10 @@ def AlignMultimodalData(opt, model, device, all_dataset, pat_split):
+             t.append(all_dataset[all_dataset.index==pat_name]['censored'])
+             y.append(np.array(all_dataset[all_dataset.index == pat_name]['hpv_label']))
+             
++            if opt.use_wsi_embedding:
++                img_fname = pat2img[pat_name][0]
++                x_path.append(getEmbedding(opt, model, device, img_fname)) 
++            
+         return x_patname, x_omic, x_path, e, t, y
+     else:
+         for pat_name in pat_split:
+@@ -179,7 +205,7 @@ for k in fold_splits.columns:
+     model = None
+ 
+     # loading pretrained weights for the vgg model
+-    if opt.use_embedding:
++    if opt.use_embedding and not opt.use_wsi_embedding:
+         # load_path = os.path.join(opt.checkpoints_dir, opt.exp_name, opt.model_name, '%s_%s.pt' % (opt.model_name, k))
+         load_path = os.path.join(opt.checkpoints_dir, opt.training_method, opt.task, opt.model_name, '%s_%s.pt' % (opt.model_name, k))
+         print(load_path)
+@@ -270,7 +296,6 @@ else:
+ 	else:
+ 		data_option = 'genomic'
+ 
+-
+ if opt.use_embedding:
+     pickle.dump(data_dict, open('%s/picklefiles/%s/%s/hnsc5cv_%s_%s_%s_%d.pkl' % (opt.dataroot, opt.data_type, opt.mode, opt.exp_name,opt.data_option,opt.roi_dir, opt.use_embedding), 'wb'))
+ else:
+diff --git a/options.py b/options.py
+index 2b39820..f79c746 100644
+--- a/options.py
++++ b/options.py
+@@ -11,11 +11,13 @@ def parse_args():
+     parser.add_argument('--data_type', default='data_without_methylation', type=str) 
+     parser.add_argument('--roi_dir', default='roi', help="datasets")
+     parser.add_argument('--checkpoints_dir', type=str, default='./checkpoints/TCGA_HNSC', help='models are saved here')
++    parser.add_argument('--wsi_embeds_dir', type=str, default='trident_processed_1083429/20x_512px_0px_overlap/slide_features_titan')
+     parser.add_argument('--exp_name', type=str, default='exp_name', help='name of the project. It decides where to store samples and models')
+     parser.add_argument('--gpu_ids', type=str, default='0', help='gpu ids: e.g. 0  0,1,2, 0,2. use -1 for CPU')
+     parser.add_argument('--mode', type=str, default='omic', help='mode')
+     parser.add_argument('--model_name', type=str, default='omic', help='mode')
+     parser.add_argument('--use_embedding', type=int, default=0, help='Use pretrained embeddings')
++    parser.add_argument('--use_wsi_embedding', action='store_true', help='Use pretrained WSI embeddings')
+     parser.add_argument('--use_rnaseq', type=int, default=0, help='Use RNAseq data.')
+     parser.add_argument('--uni_embedding', type=int, default=0)
+     parser.add_argument('--task', type=str, default='HPV', help='surv | grad')
+@@ -72,7 +74,7 @@ def parse_args():
+     parser.add_argument('--GNN', default='GCN', type=str, help='GCN | GAT | SAG. graph conv mode for pooling')
+     parser.add_argument('--patience', default=0.005, type=float)
+     opt = parser.parse_known_args()[0]
+-    print_options(parser, opt)
++    # print_options(parser, opt)
+     opt = parse_gpuids(opt)
+     return opt
+ 
+@@ -111,7 +113,7 @@ def parse_gpuids(opt):
+         id = int(str_id)
+         if id >= 0:
+             opt.gpu_ids.append(id)
+-    if len(opt.gpu_ids) > 0:
++    if len(opt.gpu_ids) > 0 and torch.cuda.is_available():
+         torch.cuda.set_device(opt.gpu_ids[0])
+ 
+     return opt
+diff --git a/train.py b/train.py
+index 26fb782..97700a9 100755
+--- a/train.py
++++ b/train.py
+@@ -134,7 +134,7 @@ def main():
+         print('################# Preparing data #################')
+         
+         # dataloader
+-        if opt.use_embedding or opt.uni_embedding:
++        if opt.use_embedding or opt.uni_embedding or opt.use_wsi_embedding:
+             custom_data_loader = MultimodalFastDataLoader(opt, data, split='train', mode=opt.mode)
+         else:
+             custom_data_loader = MultimodalDataLoader(opt, data, split='train', mode=opt.mode)
+@@ -369,7 +369,7 @@ def train(k, model, data, criterion, optimiser, scheduler, train_loader, device)
+ def test(opt, model, data, split, device):
+     model.eval()
+    
+-    if opt.use_embedding or opt.uni_embedding:
++    if opt.use_embedding or opt.uni_embedding or opt.use_wsi_embedding:
+         custom_data_loader = MultimodalFastDataLoader(opt, data, split, mode=opt.mode)
+     else:
+         custom_data_loader = MultimodalDataLoader(opt, data, split, mode=opt.mode)
+diff --git a/wsi_simple_classifier.py b/wsi_simple_classifier.py
+new file mode 100644
+index 0000000..0e35192
+--- /dev/null
++++ b/wsi_simple_classifier.py
+@@ -0,0 +1,481 @@
++# -*- coding: utf-8 -*-
++
++"""
++wsi_simple_classifier.py - A very simplified version for training a linear classifier
++on whole slide image (WSI) embeddings with no cross-validation.
++
++Example command:
++python wsi_simple_classifier.py --use_wsi_embedding 1 --wsi_embeds_dir trident_processed_1083429/20x_512px_0px_overlap/slide_features_titan --mode path --data_type data_without_methylation --data_option transcriptomic --roi_dir roi --batch_size 16 --niter 20 --niter_decay 10
++
++# With WSI!!!
++python train.py --exp_name path_unimodal_titan --mode path --data_type data_without_methylation --model_name titan_classifier --use_embedding 1 --use_wsi_embedding --wsi_embeds_dir trident_processed_1083429/20x_512px_0px_overlap/slide_features_titan --batch_size 32 --lr 0.0005 --reg_type path --weight_decay 6e-4 --act_type none --dropout_rate 0.4 --wandb 1 --path_dim 768
++"""
++
++# load libraries
++import os
++import numpy as np
++import random
++import pickle
++import matplotlib.pyplot as plt
++import re
++from tqdm import tqdm
++import h5py
++import pandas as pd
++import time
++
++import torch
++import torch.nn as nn
++import torch.optim as optim
++import torch.nn.functional as F
++import torch.backends.cudnn as cudnn
++from torch.utils.data import WeightedRandomSampler, DataLoader, Dataset
++
++from sklearn.metrics import roc_curve, auc, precision_recall_curve, average_precision_score
++from sklearn.metrics import accuracy_score, roc_auc_score, f1_score, confusion_matrix
++from sklearn.metrics import precision_score, recall_score
++from sklearn.utils.class_weight import compute_class_weight
++from sklearn.model_selection import train_test_split
++
++from options import parse_args
++from utils import mixed_collate
++
++# Parse arguments
++opt = parse_args()
++TCGA_FNAME_PATTERN = re.compile(r'TCGA-[\w\-]+DX[1-9]\.(?:\w{4,8}-){4}\w{12}')
++DTYPE = np.float32
++
++# Define a simple linear classifier for WSI embeddings
++class WSILinearClassifier(nn.Module):
++    def __init__(self, input_dim=1024, hidden_dim=256, dropout_rate=0.5):
++        super(WSILinearClassifier, self).__init__()
++        self.classifier = nn.Sequential(
++            nn.Linear(input_dim, hidden_dim),
++            nn.ReLU(),
++            nn.Dropout(dropout_rate),
++            nn.Linear(hidden_dim, 1)
++        )
++    
++    def forward(self, x):
++        return self.classifier(x)
++
++# Simplified dataset class for WSI embeddings
++class WSIEmbeddingDataset(Dataset):
++    def __init__(self, wsi_embeddings, labels):
++        self.embeddings = wsi_embeddings
++        self.labels = labels
++        
++        # Compute sample weights for handling class imbalance
++        self.sample_weights = self.compute_sample_weights()
++    
++    def __len__(self):
++        return len(self.embeddings)
++    
++    def __getitem__(self, idx):
++        embedding = torch.tensor(self.embeddings[idx], dtype=torch.float)
++        label = torch.tensor(self.labels[idx], dtype=torch.float).unsqueeze(0)
++        return embedding, label
++    
++    def compute_sample_weights(self):
++        labels_np = np.array(self.labels).flatten().astype(int)
++        class_counts = np.bincount(labels_np)
++        class_weights = 1.0 / class_counts
++        weights = [class_weights[int(label)] for label in labels_np]
++        return torch.DoubleTensor(weights)
++    
++    def get_labels(self):
++        return np.array(self.labels)
++
++def prepare_data(cv_k=1):
++    data_cv_path = '%s/picklefiles/%s/%s/hnsc5cv_%s_%s_%s_%d.pkl' % (opt.dataroot, opt.data_type, opt.mode, opt.exp_name, opt.data_option, opt.roi_dir, opt.use_embedding)
++    
++    with open(data_cv_path, 'rb') as f:
++        data_cv = pickle.load(f)
++    data_split = data_cv['cv_splits'][cv_k]
++    
++    patnames = {
++        'train':pd.Series(data_split['train']['x_patname']),
++        'test':pd.Series(data_split['test']['x_patname'])
++    }
++    
++    train_y = data_split['train']['y'][~patnames['train'].duplicated()].squeeze().astype(DTYPE)
++    test_y  = data_split['test' ]['y'][~patnames['test' ].duplicated()].squeeze().astype(DTYPE)
++    X = {'train':[], 'test':[]}
++    
++    # Load WSI embeddings for training and testing
++    for split in ['train', 'test']:
++        for pat in patnames[split].drop_duplicates():
++            img_path = data_cv['pat2img'][pat][0]
++            match = TCGA_FNAME_PATTERN.search(os.path.basename(img_path))
++            wsi_fname = match[0] if match else os.path.basename(img_path)[:60]
++            embedding_path = os.path.join(opt.dataroot, opt.wsi_embeds_dir, f'{wsi_fname}.h5')
++            # load embedding from h5 file
++            with h5py.File(embedding_path, 'r') as f:
++                X[split].append(f['features'][:])
++    
++    return np.array(X['train'], dtype=DTYPE), train_y, np.array(X['test'], dtype=DTYPE).squeeze(), test_y
++
++
++def train(model, train_loader, val_loader, criterion, optimizer, scheduler, device, num_epochs):
++    """Train the model"""
++    best_f1 = 0.0  # Track best F1 score for model selection
++    best_model_state = None
++    history = {'train_loss': [], 'train_acc': [], 'train_auc': [], 'train_f1': [],
++               'train_precision': [], 'train_recall': [],
++               'val_loss': [], 'val_acc': [], 'val_auc': [], 'val_f1': [],
++               'val_precision': [], 'val_recall': []}
++    
++    # Start timing for total training
++    total_start_time = time.time()
++    
++    for epoch in range(num_epochs):
++        # Training
++        model.train()
++        epoch_start_time = time.time()  # Time each epoch
++        running_loss = 0.0
++        train_labels, train_scores = [], []
++        
++        for batch_idx, (embeddings, labels) in enumerate(train_loader):
++            embeddings = embeddings.to(device)
++            labels = labels.to(device)
++            
++            # Forward pass
++            outputs = model(embeddings)
++            loss = criterion(outputs, labels)
++            
++            # Backward pass and optimize
++            optimizer.zero_grad()
++            loss.backward()
++            optimizer.step()
++            
++            # Statistics
++            running_loss += loss.item()
++            train_labels.extend(labels.cpu().numpy())
++            train_scores.extend(F.sigmoid(outputs).detach().cpu().numpy())
++        
++        train_loss = running_loss / len(train_loader)
++        train_labels = np.array(train_labels).flatten()
++        train_scores = np.array(train_scores).flatten()
++        train_preds = (train_scores > 0.5).astype(int)
++        train_acc = accuracy_score(train_labels, train_preds)
++        train_auc = roc_auc_score(train_labels, train_scores)
++        train_f1 = f1_score(train_labels, train_preds)
++        train_precision = precision_score(train_labels, train_preds, zero_division=0)
++        train_recall = recall_score(train_labels, train_preds, zero_division=0)
++        
++        # Validation
++        val_metrics = evaluate(model, val_loader, criterion, device)
++        val_loss = val_metrics['loss']
++        val_acc = val_metrics['accuracy'] 
++        val_auc = val_metrics['auc']
++        val_f1 = val_metrics['f1']
++        val_precision = val_metrics['precision']
++        val_recall = val_metrics['recall']
++        
++        # Update scheduler
++        scheduler.step()
++        
++        # Save history
++        history['train_loss'].append(train_loss)
++        history['train_acc'].append(train_acc)
++        history['train_auc'].append(train_auc)
++        history['train_f1'].append(train_f1)
++        history['train_precision'].append(train_precision)
++        history['train_recall'].append(train_recall)
++        history['val_loss'].append(val_loss)
++        history['val_acc'].append(val_acc)
++        history['val_auc'].append(val_auc)
++        history['val_f1'].append(val_f1)
++        history['val_precision'].append(val_precision)
++        history['val_recall'].append(val_recall)
++        
++        # Calculate epoch time
++        epoch_time = time.time() - epoch_start_time
++        
++        # Print statistics
++        print(f"Epoch {epoch+1}/{num_epochs} - Time: {epoch_time:.2f}s")
++        print(f"Train - Loss: {train_loss:.4f}, F1: {train_f1:.4f}, Prec: {train_precision:.4f}, Rec: {train_recall:.4f}")
++        print(f"Val   - Loss: {val_loss:.4f}, F1: {val_f1:.4f}, Prec: {val_precision:.4f}, Rec: {val_recall:.4f}")
++        # Save best model based on F1 score (better for imbalanced data)
++        if epoch == 0 or val_f1 > best_f1:
++            best_f1 = val_f1
++            best_model_state = model.state_dict().copy()
++            print(f"New best model saved! Val F1: {best_f1:.4f}")
++        
++        print("-" * 60)
++    
++    # Load best model
++    model.load_state_dict(best_model_state)
++    
++    # Calculate total training time
++    total_time = time.time() - total_start_time
++    print(f"\nTotal training time: {total_time:.2f}s ({total_time/60:.2f}m)")
++    
++    return model, history
++
++def evaluate(model, data_loader, criterion, device):
++    """Evaluate the model using metrics better suited for imbalanced datasets"""
++    model.eval()
++    running_loss = 0.0
++    all_labels, all_scores = [], []
++    
++    with torch.no_grad():
++        for embeddings, labels in data_loader:
++            embeddings = embeddings.to(device)
++            labels = labels.to(device)
++            
++            # Forward pass
++            outputs = model(embeddings)
++            loss = criterion(outputs, labels)
++            
++            # Statistics
++            running_loss += loss.item()
++            all_labels.extend(labels.cpu().numpy())
++            all_scores.extend(F.sigmoid(outputs).cpu().numpy())
++    
++    # Calculate metrics
++    loss = running_loss / len(data_loader)
++    all_labels = np.array(all_labels).flatten()
++    all_scores = np.array(all_scores).flatten()
++    all_preds = (all_scores > 0.5).astype(int)
++    
++    # Create metrics dictionary with emphasis on imbalanced dataset metrics
++    metrics = {
++        'loss': loss,
++        'accuracy': accuracy_score(all_labels, all_preds),
++        'precision': precision_score(all_labels, all_preds, zero_division=0),
++        'recall': recall_score(all_labels, all_preds, zero_division=0),
++        'f1': f1_score(all_labels, all_preds),
++    }
++    
++    # Handle case where all samples are from the same class
++    try:
++        metrics['auc'] = roc_auc_score(all_labels, all_scores)
++    except:
++        metrics['auc'] = 0.5  # Default value when ROC AUC is undefined
++    
++    return metrics
++
++def test_and_plot(model, test_loader, device, save_dir=None):
++    """Test the model and generate plots"""
++    model.eval()
++    all_labels, all_scores, all_preds = [], [], []
++    
++    with torch.no_grad():
++        for embeddings, labels in test_loader:
++            embeddings = embeddings.to(device)
++            outputs = model(embeddings)
++            scores = F.sigmoid(outputs)
++            preds = (scores > 0.5).float()
++            
++            all_labels.extend(labels.cpu().numpy())
++            all_scores.extend(scores.cpu().numpy())
++            all_preds.extend(preds.cpu().numpy())
++    
++    all_labels = np.array(all_labels).flatten()
++    all_scores = np.array(all_scores).flatten()
++    all_preds = np.array(all_preds).flatten()
++    
++    # Calculate metrics
++    accuracy = accuracy_score(all_labels, all_preds)
++    f1 = f1_score(all_labels, all_preds)
++    
++    try:
++        auc_score = roc_auc_score(all_labels, all_scores)
++        ap_score = average_precision_score(all_labels, all_scores)
++        
++        # ROC curve
++        fpr, tpr, _ = roc_curve(all_labels, all_scores)
++        
++        # PR curve
++        precision, recall, _ = precision_recall_curve(all_labels, all_scores)
++    except:
++        auc_score = 0.5
++        ap_score = sum(all_labels) / len(all_labels)  # Baseline AP
++        fpr, tpr = [0, 1], [0, 1]
++        precision, recall = [0, 1], [0, 1]
++
++    # Print results
++    print("\nTest Results:")
++    print(f"F1 Score: {f1:.4f}")  # Primary metric for imbalanced data
++    print(f"Precision: {precision_score(all_labels, all_preds, zero_division=0):.4f}")
++    print(f"Recall: {recall_score(all_labels, all_preds, zero_division=0):.4f}")
++    print(f"Accuracy: {accuracy:.4f}")
++    print(f"AUC: {auc_score:.4f}")  # Kept for reference
++    print(f"AP: {ap_score:.4f}")
++    
++    # Confusion matrix
++    cm = confusion_matrix(all_labels, all_preds)
++    print("\nConfusion Matrix:")
++    print(cm)
++    
++    # Plot ROC curve
++    if save_dir:
++        plt.figure(figsize=(10, 8))
++        plt.plot(fpr, tpr, color='darkorange', lw=2, label=f'ROC curve (AUC = {auc_score:.3f})')
++        plt.plot([0, 1], [0, 1], color='navy', lw=2, linestyle='--')
++        plt.xlim([0.0, 1.0])
++        plt.ylim([0.0, 1.05])
++        plt.xlabel('False Positive Rate')
++        plt.ylabel('True Positive Rate')
++        plt.title('Receiver Operating Characteristic (ROC) Curve')
++        plt.legend(loc="lower right")
++        plt.grid(True, alpha=0.3)
++        plt.savefig(os.path.join(save_dir, 'roc_curve.png'))
++        plt.close()
++    
++        # Plot PR curve
++        plt.figure(figsize=(10, 8))
++        plt.plot(recall, precision, color='green', lw=2, label=f'PR curve (AP = {ap_score:.3f})')
++        plt.xlim([0.0, 1.0])
++        plt.ylim([0.0, 1.05])
++        plt.xlabel('Recall')
++        plt.ylabel('Precision')
++        plt.title('Precision-Recall Curve')
++        plt.legend(loc="lower left")
++        plt.grid(True, alpha=0.3)
++        plt.savefig(os.path.join(save_dir, 'pr_curve.png'))
++        plt.close()
++    
++        return {
++            'accuracy': accuracy,
++            'f1': f1,
++            'auc': auc_score,
++            'ap': ap_score,
++            'confusion_matrix': cm,
++            'roc': (fpr, tpr),
++            'pr': (precision, recall)
++        }
++
++def main():
++    """Main function to train and evaluate the WSI classifier"""
++    # Set random seeds
++    torch.manual_seed(42)
++    np.random.seed(42)
++    random.seed(42)
++
++    device = torch.device('cuda' if torch.cuda.is_available() 
++        else 'mps' if torch.backends.mps.is_available()
++        else 'cpu'
++    )
++    print(f"Using device: {device}")
++
++    # Create directories
++    save_dir = os.path.join(opt.checkpoints_dir, 'wsi_simple')
++    os.makedirs(save_dir, exist_ok=True)
++
++    # Prepare data
++    print("Preparing data...")
++    train_X, train_y, test_X, test_y = prepare_data(cv_k=2)
++
++    # Create datasets and dataloaders
++    train_dataset = WSIEmbeddingDataset(train_X, train_y)
++    test_dataset = WSIEmbeddingDataset(test_X, test_y)
++
++    # Use weighted sampler for training
++    weighted_sampler = WeightedRandomSampler(
++        weights=train_dataset.sample_weights,
++        num_samples=len(train_dataset),
++        replacement=True
++    )
++
++    train_loader = DataLoader(
++        dataset=train_dataset,
++        batch_size=opt.batch_size,
++        sampler=weighted_sampler,
++        num_workers=4,
++        pin_memory=True
++    )
++
++    test_loader = DataLoader(
++        dataset=test_dataset,
++        batch_size=opt.batch_size,
++        shuffle=False,
++        num_workers=4,
++        pin_memory=True
++    )
++
++    # Determine input dimension from data
++    input_dim = train_X.shape[1]
++    print(f"WSI embedding dimension: {input_dim}")
++
++    # Create model
++
++    model = WSILinearClassifier(input_dim=input_dim, hidden_dim=256, dropout_rate=opt.dropout_rate)
++    model = model.to(device)
++    print(f"Model parameters: {sum(p.numel() for p in model.parameters() if p.requires_grad)}")
++
++    # Define loss function with class weighting
++    print(torch.tensor(len(train_y) / max(1, sum(train_y))).dtype)
++    print(type(train_y), train_y.dtype)
++    pos_weight = torch.tensor(len(train_y) / max(1, sum(train_y))).to(device=device, dtype=torch.float)
++    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
++
++    # Define optimizer and scheduler
++    optimizer = optim.Adam(model.parameters(), lr=opt.lr, weight_decay=opt.weight_decay)
++    scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=10, gamma=0.5)
++
++    # Train model
++    print("\nTraining model...")
++    # if os.path.exists(os.path.join(save_dir, 'wsi_model.pt')):
++        # model.load_state_dict(torch.load(os.path.join(save_dir, 'wsi_model.pt'))['model_state_dict'], strict=False)
++    model, history = train(model, train_loader, test_loader, criterion, optimizer, scheduler, 
++                           device, opt.niter + opt.niter_decay)
++
++    # Test and plot final results
++    print("\nEvaluating model...")
++    results = test_and_plot(model, test_loader, device, save_dir)
++
++    # Save model and results
++    torch.save({
++        'model_state_dict': model.state_dict(),
++        'optimizer_state_dict': optimizer.state_dict(),
++        'history': history,
++        'results': results
++    }, os.path.join(save_dir, 'wsi_model.pt'))
++
++    print(f"Model saved to {os.path.join(save_dir, 'wsi_model.pt')}")
++
++    # Plot training history
++    plt.figure(figsize=(15, 10))
++    plt.subplot(2, 2, 1)
++    plt.plot(history['train_loss'], label='Train')
++    plt.plot(history['val_loss'], label='Validation')
++    plt.xlabel('Epoch')
++    plt.ylabel('Loss')
++    plt.legend()
++    plt.title('Loss')
++    plt.grid(True, alpha=0.3)
++
++    plt.subplot(2, 2, 2)
++    plt.plot(history['train_f1'], label='Train')
++    plt.plot(history['val_f1'], label='Validation')
++    plt.xlabel('Epoch')
++    plt.ylabel('F1 Score')
++    plt.legend()
++    plt.title('F1 Score (better for imbalanced data)')
++    plt.grid(True, alpha=0.3)
++    
++    plt.subplot(2, 2, 3)
++    plt.plot(history['train_precision'], label='Train')
++    plt.plot(history['val_precision'], label='Validation')
++    plt.xlabel('Epoch')
++    plt.ylabel('Precision')
++    plt.legend()
++    plt.title('Precision')
++    plt.grid(True, alpha=0.3)
++    
++    plt.subplot(2, 2, 4)
++    plt.plot(history['train_recall'], label='Train')
++    plt.plot(history['val_recall'], label='Validation')
++    plt.xlabel('Epoch')
++    plt.ylabel('Recall')
++    plt.legend()
++    plt.title('Recall')
++    plt.grid(True, alpha=0.3)
++
++    plt.tight_layout()
++    plt.savefig(os.path.join(save_dir, 'training_history.png'))
++    plt.close()
++
++if __name__ == '__main__':
++    main()
+\ No newline at end of file

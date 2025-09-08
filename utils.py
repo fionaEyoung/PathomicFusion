@@ -76,7 +76,6 @@ def regularize_path_weights(model, reg_type=None):
 
 def regularize_MM_weights(model, reg_type=None):
     l1_reg = None
-
     if model.module.__hasattr__('omic_net'):
         for W in model.module.omic_net.parameters():
             if l1_reg is None:

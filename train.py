@@ -49,10 +49,10 @@ from utils import unfreeze_unimodal, CoxLoss, CIndex_lifeline, cox_log_rank, acc
 torch.cuda.empty_cache()
 # torch.cuda.memory_summary(device='cuda')
 # font setting for figures
-path = "../Arial.ttf"
-fontManager.addfont(path)
-prop = FontProperties(fname=path)
-sns.set(font=prop.get_name())
+# path = "../Arial.ttf"
+# fontManager.addfont(path)
+# prop = FontProperties(fname=path)
+# sns.set(font=prop.get_name())
 sns.despine()
 sns.set_style('white')
 sns.color_palette('dark')
